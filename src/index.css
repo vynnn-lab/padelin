@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-padel-50: #eff7f2;
+  --color-padel-100: #d8ece0;
+  --color-padel-200: #b2d8c2;
+  --color-padel-500: #1f7a4c;
+  --color-padel-600: #15623c;
+  --color-padel-700: #0f5132;
+  --color-padel-800: #0c3f27;
+  --color-padel-900: #082c1b;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #f4f6f8;
+    color: #0f172a;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
