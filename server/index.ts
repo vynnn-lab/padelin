@@ -17,4 +17,4 @@ const vite = await createServer({ server: { middlewareMode: true }, appType: 'sp
 app.use(vite.middlewares);
 
 const port = Number(process.env.PORT || 3000);
-app.listen(port, '127.0.0.1', () => console.log(`\nPadelin jalan di http://localhost:${port}\n`));
+app.listen(port, '127.0.0.1', () => console.log(`\nPadelin jalan di http://padelin.local:${port}\n`));
