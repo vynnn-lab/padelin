@@ -176,17 +176,6 @@ export function PenggunaPage({
                       >
                         Ubah
                       </button>
-                      {user.id !== currentUserId && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSave({ ...user, status: user.status === 'aktif' ? 'nonaktif' : 'aktif' }, true)
-                        }
-                        className={`text-xs font-semibold hover:underline ${user.status === 'aktif' ? 'text-rose-600' : 'text-emerald-700'}`}
-                      >
-                        {user.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
-                      )}
                     </td>
                   </tr>
                 ))

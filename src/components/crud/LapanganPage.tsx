@@ -2,7 +2,7 @@ import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
 import { ActiveStatus, Court, CourtCategory } from '../../types';
 import { formatRupiah } from '../../utils/format';
 import { Pagination } from '../ui/Pagination';
-import { Modal } from '../ui/Modal';
+import { Modal, ToggleStatusButton } from '../ui/Modal';
 import { CourtImage } from '../ui/CourtImage';
 import { CrudHeader } from './CrudHeader';
 
@@ -200,15 +200,13 @@ export function LapanganPage({ courts, onSave }: LapanganPageProps) {
                       >
                         Ubah
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ToggleStatusButton
+                        active={court.status === 'aktif'}
+                        itemName={court.nama}
+                        onToggle={() =>
                           onSave({ ...court, status: court.status === 'aktif' ? 'nonaktif' : 'aktif' }, true)
                         }
-                        className={`text-xs font-semibold hover:underline ${court.status === 'aktif' ? 'text-rose-600' : 'text-emerald-700'}`}
-                      >
-                        {court.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
+                      />
                     </td>
                   </tr>
                 ))

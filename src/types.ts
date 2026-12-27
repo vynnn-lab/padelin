@@ -37,6 +37,7 @@ export interface Facility {
   harga: number;
   satuan: string;
   stok: number;
+  jenis: 'sewa' | 'fnb';
   status: ActiveStatus;
 }
 
@@ -49,6 +50,7 @@ export interface AdminUser {
 }
 
 export interface BookingAddon {
+  potongStok?: boolean; // stok sudah dipotong (FnB)
   fasilitasId: string;
   qty: number;
   hargaSatuan: number;

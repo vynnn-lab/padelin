@@ -13,7 +13,6 @@ import { Booking, Court, Customer, Facility } from '../../types';
 import {
   MONTHS_ID,
   MONTHS_SHORT_ID,
-  calculateDurationHours,
   formatNumberID,
   formatRupiah,
   formatRupiahShort,
@@ -24,6 +23,7 @@ import {
   FILTER_LABEL_CLASS,
   ReportLayout,
 } from './ReportLayout';
+import { useLaporan } from './useLaporan';
 
 const PAGE_SIZE = 10;
 
@@ -46,52 +46,28 @@ export function Report1LapanganTerlaris({ bookings, courts }: CommonProps) {
     status: 'selesai',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const courtList = courts.filter(
-      (c) => applied.kategori === 'semua' || c.kategori === applied.kategori
-    );
-    const map = new Map<
-      string,
-      { court: Court; jumlahBooking: number; totalJam: number }
-    >();
-    courtList.forEach((c) => map.set(c.id, { court: c, jumlahBooking: 0, totalJam: 0 }));
+  const data = useLaporan<any[]>(1, applied);
+  const rows = useMemo(
+    () => (data ?? []).map((r, i) => ({ peringkat: i + 1, ...r })),
+    [data]
+  );
 
-    bookings.forEach((b) => {
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      if (applied.status !== 'semua' && b.status !== applied.status) return;
-      const entry = map.get(b.lapanganId);
-      if (!entry) return;
-      entry.jumlahBooking += 1;
-      entry.totalJam += calculateDurationHours(b.jamMulai, b.jamSelesai);
-    });
-
-    const sorted = Array.from(map.values())
-      .filter((r) => r.jumlahBooking > 0)
-      .sort((a, b) => {
-        if (b.jumlahBooking !== a.jumlahBooking) return b.jumlahBooking - a.jumlahBooking;
-        return b.totalJam - a.totalJam;
-      });
-
-    return sorted.map((r, i) => ({
-      peringkat: i + 1,
-      id: r.court.id,
-      lapangan: r.court.nama,
-      kategori: r.court.kategori,
-      jumlahBooking: r.jumlahBooking,
-      totalJam: Math.round(r.totalJam * 10) / 10,
-    }));
-  }, [bookings, courts, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="1. Lapangan Paling Banyak Disewa"
+      title="Lapangan Paling Banyak Disewa"
       description="Menampilkan peringkat lapangan berdasarkan jumlah booking dan total jam pemakaian sesuai rentang tanggal, kategori, dan status."
       filters={
         <>
@@ -145,15 +121,7 @@ export function Report1LapanganTerlaris({ bookings, courts }: CommonProps) {
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
@@ -223,49 +191,29 @@ export function Report2PelangganTerbanyak({ bookings, customers }: CommonProps) 
     minBooking: '1',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const minB = Math.max(0, Number(applied.minBooking) || 0);
-    const custMap = new Map(customers.map((c) => [c.id, c]));
-    const stats = new Map<string, { customer: Customer; jumlahBooking: number; totalBelanja: number }>();
+  const data = useLaporan<any[]>(2, applied);
+  const rows = useMemo(
+    () => (data ?? []).map((r, i) => ({ peringkat: i + 1, ...r })),
+    [data]
+  );
 
-    bookings.forEach((b) => {
-      if (b.status !== 'selesai') return;
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      const cust = custMap.get(b.pelangganId);
-      if (!cust) return;
-      const curr = stats.get(cust.id) || { customer: cust, jumlahBooking: 0, totalBelanja: 0 };
-      curr.jumlahBooking += 1;
-      curr.totalBelanja += b.totalHarga;
-      stats.set(cust.id, curr);
-    });
-
-    const sorted = Array.from(stats.values())
-      .filter((s) => s.jumlahBooking >= minB)
-      .sort((a, b) => {
-        if (b.jumlahBooking !== a.jumlahBooking) return b.jumlahBooking - a.jumlahBooking;
-        return b.totalBelanja - a.totalBelanja;
-      });
-
-    return sorted.map((s, idx) => ({
-      peringkat: idx + 1,
-      id: s.customer.id,
-      pelanggan: s.customer.nama,
-      jumlahBooking: s.jumlahBooking,
-      totalBelanja: s.totalBelanja,
-    }));
-  }, [bookings, customers, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const chartData = rows.slice(0, 10);
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="2. Pelanggan dengan Booking Terbanyak"
+      title="Pelanggan dengan Booking Terbanyak"
       description="Menampilkan peringkat pelanggan dengan transaksi berstatus selesai terbanyak beserta total belanja pada periode yang dipilih."
       filters={
         <>
@@ -302,15 +250,7 @@ export function Report2PelangganTerbanyak({ bookings, customers }: CommonProps) 
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
@@ -381,53 +321,40 @@ export function Report3PendapatanBulanan({ bookings }: CommonProps) {
   }, [bookings]);
 
   const defaults = {
-    tahun: availableYears.find((y) => y <= String(new Date().getFullYear())) ?? availableYears[0],
+    tahun: availableYears.includes('2026') ? '2026' : availableYears[0],
+    bulanAwal: '1',
+    bulanAkhir: '12',
     metodeBayar: 'semua',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const bucket = new Map<
-      number,
-      { sewaLapangan: number; fasilitasTambahan: number; potonganPromo: number; totalPendapatan: number }
-    >();
+  const data = useLaporan<any[]>(3, applied);
+  const rows = useMemo(
+    () => (data ?? []).map((r, i) => ({
+      ...r,
+      bulan: `${MONTHS_ID[r.monthIdx]} ${applied.tahun}`,
+      bulanPendek: MONTHS_SHORT_ID[r.monthIdx],
+    })),
+    [data]
+  );
 
-    bookings.forEach((b) => {
-      if (b.status !== 'selesai') return;
-      if (!b.tanggal.startsWith(`${applied.tahun}-`)) return;
-      if (applied.metodeBayar !== 'semua' && b.metodeBayar !== applied.metodeBayar) return;
-      const monthIdx = parseInt(b.tanggal.slice(5, 7), 10) - 1;
-      const curr = bucket.get(monthIdx) || {
-        sewaLapangan: 0,
-        fasilitasTambahan: 0,
-        potonganPromo: 0,
-        totalPendapatan: 0,
-      };
-      curr.sewaLapangan += b.subtotalLapangan;
-      curr.fasilitasTambahan += b.subtotalFasilitas;
-      curr.potonganPromo += b.potonganPromo;
-      curr.totalPendapatan += b.totalHarga;
-      bucket.set(monthIdx, curr);
-    });
+  const totalPeriode = rows.reduce((sum, r) => sum + r.totalPendapatan, 0);
 
-    return Array.from(bucket.entries())
-      .sort((a, b) => a[0] - b[0])
-      .map(([monthIdx, val]) => ({
-        monthIdx,
-        bulan: `${MONTHS_ID[monthIdx]} ${applied.tahun}`,
-        bulanPendek: MONTHS_SHORT_ID[monthIdx],
-        ...val,
-      }));
-  }, [bookings, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="3. Pendapatan per Bulan"
+      title="Pendapatan per Bulan"
       description="Menampilkan rincian pendapatan bulanan dari sewa lapangan, fasilitas tambahan, dan potongan promo untuk booking berstatus selesai."
       filters={
         <>
@@ -441,6 +368,32 @@ export function Report3PendapatanBulanan({ bookings }: CommonProps) {
             >
               {availableYears.map((y) => (
                 <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="r3-awal" className={FILTER_LABEL_CLASS}>Dari Bulan</label>
+            <select
+              id="r3-awal"
+              value={draft.bulanAwal}
+              onChange={(e) => setDraft({ ...draft, bulanAwal: e.target.value })}
+              className={FILTER_INPUT_CLASS}
+            >
+              {MONTHS_ID.map((nama, idx) => (
+                <option key={nama} value={String(idx + 1)}>{nama}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="r3-akhir" className={FILTER_LABEL_CLASS}>Sampai Bulan</label>
+            <select
+              id="r3-akhir"
+              value={draft.bulanAkhir}
+              onChange={(e) => setDraft({ ...draft, bulanAkhir: e.target.value })}
+              className={FILTER_INPUT_CLASS}
+            >
+              {MONTHS_ID.map((nama, idx) => (
+                <option key={nama} value={String(idx + 1)}>{nama}</option>
               ))}
             </select>
           </div>
@@ -461,24 +414,27 @@ export function Report3PendapatanBulanan({ bookings }: CommonProps) {
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
       currentPage={page}
       onPageChange={setPage}
+      aboveTable={
+        <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 max-w-xs">
+          <p className="text-xs font-medium text-slate-600">
+            Total pendapatan {MONTHS_ID[Number(applied.bulanAwal) - 1]}
+            {applied.bulanAwal !== applied.bulanAkhir && `–${MONTHS_ID[Number(applied.bulanAkhir) - 1]}`} {applied.tahun}
+          </p>
+          <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-padel-800">
+            {formatRupiah(totalPeriode)}
+          </p>
+        </div>
+      }
       chart={
         <div>
           <h2 className="text-sm font-semibold text-slate-800 mb-3">
-            Komposisi Sewa Lapangan vs Fasilitas Tambahan
+            Komposisi Sewa Lapangan vs Fasilitas &amp; FnB
           </h2>
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -492,7 +448,7 @@ export function Report3PendapatanBulanan({ bookings }: CommonProps) {
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="sewaLapangan" name="Sewa Lapangan" stackId="a" fill="#0f5132" />
-                <Bar dataKey="fasilitasTambahan" name="Fasilitas Tambahan" stackId="a" fill="#4f9b73" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="fasilitasTambahan" name="Fasilitas & FnB" stackId="a" fill="#4f9b73" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -504,7 +460,7 @@ export function Report3PendapatanBulanan({ bookings }: CommonProps) {
             <tr>
               <th className="px-4 py-3 whitespace-nowrap">Bulan</th>
               <th className="px-4 py-3 whitespace-nowrap text-right">Sewa Lapangan</th>
-              <th className="px-4 py-3 whitespace-nowrap text-right">Fasilitas Tambahan</th>
+              <th className="px-4 py-3 whitespace-nowrap text-right">Fasilitas &amp; FnB</th>
               <th className="px-4 py-3 whitespace-nowrap text-right">Potongan Promo</th>
               <th className="px-4 py-3 whitespace-nowrap text-right">Total Pendapatan</th>
             </tr>
@@ -546,55 +502,25 @@ export function Report4FasilitasTerlaris({ bookings, courts, facilities }: Commo
     kategori: 'semua',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const courtMap = new Map(courts.map((c) => [c.id, c]));
-    const facMap = new Map(facilities.map((f) => [f.id, f]));
-    const agg = new Map<string, { nama: string; totalQty: number; bookingIds: Set<string>; pendapatan: number }>();
+  const data = useLaporan<any[]>(4, applied);
+  const rows = data ?? [];
 
-    bookings.forEach((b) => {
-      if (b.status !== 'selesai') return;
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      const court = courtMap.get(b.lapanganId);
-      if (applied.kategori !== 'semua' && court?.kategori !== applied.kategori) return;
-
-      b.fasilitasTambahan.forEach((addon) => {
-        if (applied.fasilitasId !== 'semua' && addon.fasilitasId !== applied.fasilitasId) return;
-        const fac = facMap.get(addon.fasilitasId);
-        if (!fac) return;
-        const curr = agg.get(fac.id) || {
-          nama: fac.nama,
-          totalQty: 0,
-          bookingIds: new Set<string>(),
-          pendapatan: 0,
-        };
-        curr.totalQty += addon.qty;
-        curr.bookingIds.add(b.id);
-        curr.pendapatan += addon.qty * addon.hargaSatuan;
-        agg.set(fac.id, curr);
-      });
-    });
-
-    return Array.from(agg.entries())
-      .map(([id, val]) => ({
-        id,
-        fasilitas: val.nama,
-        totalQty: val.totalQty,
-        jumlahBooking: val.bookingIds.size,
-        pendapatan: val.pendapatan,
-      }))
-      .sort((a, b) => b.totalQty - a.totalQty);
-  }, [bookings, courts, facilities, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="4. Fasilitas Tambahan Paling Sering Disewa"
+      title="Fasilitas & FnB Paling Sering Disewa"
       description="Menampilkan total kuantitas, jumlah transaksi, dan pendapatan setiap fasilitas tambahan dari booking berstatus selesai."
       filters={
         <>
@@ -619,14 +545,14 @@ export function Report4FasilitasTerlaris({ bookings, courts, facilities }: Commo
             />
           </div>
           <div>
-            <label htmlFor="r4-fas" className={FILTER_LABEL_CLASS}>Fasilitas</label>
+            <label htmlFor="r4-fas" className={FILTER_LABEL_CLASS}>Fasilitas &amp; FnB</label>
             <select
               id="r4-fas"
               value={draft.fasilitasId}
               onChange={(e) => setDraft({ ...draft, fasilitasId: e.target.value })}
               className={FILTER_INPUT_CLASS}
             >
-              <option value="semua">Semua Fasilitas</option>
+              <option value="semua">Semua Fasilitas &amp; FnB</option>
               {facilities.map((f) => (
                 <option key={f.id} value={f.id}>{f.nama}</option>
               ))}
@@ -647,15 +573,7 @@ export function Report4FasilitasTerlaris({ bookings, courts, facilities }: Commo
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
@@ -664,7 +582,7 @@ export function Report4FasilitasTerlaris({ bookings, courts, facilities }: Commo
       chart={
         <div>
           <h2 className="text-sm font-semibold text-slate-800 mb-3">
-            Total Kuantitas per Fasilitas Tambahan
+            Total Kuantitas per Fasilitas &amp; FnB
           </h2>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -686,7 +604,7 @@ export function Report4FasilitasTerlaris({ bookings, courts, facilities }: Commo
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
             <tr>
-              <th className="px-4 py-3 whitespace-nowrap">Fasilitas</th>
+              <th className="px-4 py-3 whitespace-nowrap">Fasilitas &amp; FnB</th>
               <th className="px-4 py-3 whitespace-nowrap text-right">Total Qty</th>
               <th className="px-4 py-3 whitespace-nowrap text-right">Jumlah Booking</th>
               <th className="px-4 py-3 whitespace-nowrap text-right">Pendapatan</th>
@@ -721,34 +639,25 @@ export function Report5JamTersibuk({ bookings, courts }: CommonProps) {
     kategori: 'semua',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const courtMap = new Map(courts.map((c) => [c.id, c]));
-    const bucket = new Map<string, number>();
+  const data = useLaporan<any[]>(5, applied);
+  const rows = data ?? [];
 
-    bookings.forEach((b) => {
-      if (b.status !== 'selesai' && b.status !== 'dipesan') return;
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      const court = courtMap.get(b.lapanganId);
-      if (applied.kategori !== 'semua' && court?.kategori !== applied.kategori) return;
-      const hourKey = `${b.jamMulai.slice(0, 2)}:00`;
-      bucket.set(hourKey, (bucket.get(hourKey) || 0) + 1);
-    });
-
-    return Array.from(bucket.entries())
-      .map(([jamMulai, jumlahBooking]) => ({ jamMulai, jumlahBooking }))
-      .sort((a, b) => a.jamMulai.localeCompare(b.jamMulai));
-  }, [bookings, courts, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="5. Jam Tersibuk"
+      title="Jam Tersibuk"
       description="Menampilkan distribusi jumlah booking (status selesai dan dipesan) berdasarkan jam mulai untuk melihat jam paling ramai."
       filters={
         <>
@@ -787,15 +696,7 @@ export function Report5JamTersibuk({ bookings, courts }: CommonProps) {
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}

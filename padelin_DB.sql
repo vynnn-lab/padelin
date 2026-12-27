@@ -154,9 +154,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 USE padelin;
 
 INSERT INTO pengguna (id, username, password_hash, nama, status) VALUES
-(1, 'admin', '$2b$10$SmFP8Nmlh8g7GiVQG1LcEu8VoW40e6m9qpHSKs2X8V3oR4kT4ByOK', 'Budi Santoso', 'aktif'),
-(2, 'sari', '$2b$10$SmFP8Nmlh8g7GiVQG1LcEu8VoW40e6m9qpHSKs2X8V3oR4kT4ByOK', 'Sari Wulandari', 'aktif'),
-(3, 'rizky', '$2b$10$SmFP8Nmlh8g7GiVQG1LcEu8VoW40e6m9qpHSKs2X8V3oR4kT4ByOK', 'Rizky Pratama', 'nonaktif');
+(1, 'admin', '$2b$10$SmFP8Nmlh8g7GiVQG1LcEu8VoW40e6m9qpHSKs2X8V3oR4kT4ByOK', 'Budi Santoso', 'aktif');
 
 INSERT INTO lapangan (id, nama, kategori, harga_per_jam, gambar, status) VALUES
 (1, 'Court A', 'indoor', 220000, '/src/assets/images/court_a_indoor_1798101097035.jpg', 'aktif'),
@@ -22982,3 +22980,29 @@ BEGIN
 END$$
 
 DELIMITER ;
+
+-- Rapikan data dummy yang jadwalnya sudah lewat: sekitar 5% tidak hadir, sisanya selesai.
+-- id <= 9420 = data dummy saja, booking yang diinput sendiri tidak ikut diacak.
+UPDATE padelin.booking SET status = 'tidak_hadir'
+ WHERE status = 'dipesan' AND id <= 9420 AND MOD(id, 20) = 0 AND TIMESTAMP(tanggal, jam_selesai) <= NOW();
+UPDATE padelin.booking SET status = 'selesai'
+ WHERE status = 'dipesan' AND TIMESTAMP(tanggal, jam_selesai) <= NOW();
+
+-- Hapus akun contoh sari dan rizky
+DELETE FROM padelin.pengguna WHERE username IN ('sari', 'rizky');
+
+-- Booking 1,5 jam dipotong jadi 1 jam, lalu harga dan pembayaran dihitung ulang.
+-- UPDATE satu tabel: kolom dihitung berurutan dari atas ke bawah.
+UPDATE padelin.booking
+SET jam_selesai = SEC_TO_TIME(TIME_TO_SEC(jam_selesai) - MOD(TIME_TO_SEC(jam_selesai) - TIME_TO_SEC(jam_mulai), 3600)),
+    subtotal_lapangan = harga_per_jam_snapshot * ((TIME_TO_SEC(jam_selesai) - TIME_TO_SEC(jam_mulai)) DIV 3600),
+    potongan = COALESCE((SELECT CASE p.jenis
+        WHEN 'persen' THEN ROUND((subtotal_lapangan + subtotal_fasilitas) * p.potongan / 100)
+        ELSE LEAST(p.potongan, subtotal_lapangan + subtotal_fasilitas) END
+      FROM padelin.promo p WHERE p.id = promo_id), 0),
+    total_harga = subtotal_lapangan + subtotal_fasilitas - potongan
+WHERE MOD(TIME_TO_SEC(jam_selesai) - TIME_TO_SEC(jam_mulai), 3600) <> 0;
+
+UPDATE padelin.pembayaran y JOIN padelin.booking b ON b.id = y.booking_id
+SET y.jumlah = b.total_harga
+WHERE y.jumlah <> b.total_harga;

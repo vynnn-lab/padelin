@@ -4,7 +4,8 @@ import bcrypt from 'bcryptjs';
 import express, { NextFunction, Request, Response } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from './db';
-import { calculateBookingTotals } from '../src/utils/format';
+import { reports } from './reports';
+import { calculateBookingTotals, isJadwalLewat } from '../src/utils/format';
 import type { Promo } from '../src/types';
 
 export const api = express.Router();
@@ -66,7 +67,16 @@ api.post('/logout', (_req, res) => {
   res.json({});
 });
 
+// Promo yang sudah lewat tanggal selesainya otomatis jadi nonaktif
+const nonaktifkanPromoLewat = () =>
+  pool.query("UPDATE promo SET status = 'nonaktif' WHERE status = 'aktif' AND tgl_selesai < CURDATE()");
+
 api.get('/data', async (_req, res) => {
+  await nonaktifkanPromoLewat();
+  // Booking yang jam selesainya sudah lewat otomatis jadi selesai
+  await pool.query(
+    "UPDATE booking SET status = 'selesai' WHERE status = 'dipesan' AND TIMESTAMP(tanggal, jam_selesai) <= NOW()"
+  );
   const [courts, customers, promos, facilities, users, bookings, addons] = await Promise.all([
     rows('SELECT * FROM lapangan ORDER BY id'),
     rows('SELECT * FROM pelanggan ORDER BY id'),
@@ -81,7 +91,7 @@ api.get('/data', async (_req, res) => {
   const addonMap = new Map<number, unknown[]>();
   for (const a of addons) {
     if (!addonMap.has(a.booking_id)) addonMap.set(a.booking_id, []);
-    addonMap.get(a.booking_id)!.push({ fasilitasId: fas(a.fasilitas_id), qty: a.qty, hargaSatuan: a.harga_saat_booking });
+    addonMap.get(a.booking_id)!.push({ fasilitasId: fas(a.fasilitas_id), qty: a.qty, hargaSatuan: a.harga_saat_booking, potongStok: Boolean(a.potong_stok) });
   }
 
   res.json({
@@ -94,7 +104,7 @@ api.get('/data', async (_req, res) => {
     })),
     promos: promos.map(toPromo),
     facilities: facilities.map((f) => ({
-      id: fas(f.id), nama: f.nama, harga: f.harga, satuan: f.satuan, stok: f.stok, status: f.status,
+      id: fas(f.id), nama: f.nama, harga: f.harga, satuan: f.satuan, stok: f.stok, status: f.status, jenis: f.jenis,
     })),
     users: users.map(toUser),
     bookings: bookings.map((b) => ({
@@ -116,6 +126,9 @@ api.get('/data', async (_req, res) => {
     })),
   });
 });
+
+// Query SQL laporan ada di server/reports.ts
+api.use('/laporan', reports);
 
 /* ---------- CRUD data master ---------- */
 
@@ -151,7 +164,7 @@ const tables: Record<string, { table: string; map: (b: Body) => Body | Promise<B
   },
   fasilitas: {
     table: 'fasilitas',
-    map: (b) => ({ nama: b.nama, harga: b.harga, satuan: b.satuan, stok: b.stok, status: b.status }),
+    map: (b) => ({ nama: b.nama, harga: b.harga, satuan: b.satuan, stok: b.stok, status: b.status, jenis: b.jenis }),
   },
   pengguna: {
     table: 'pengguna',
@@ -195,6 +208,7 @@ async function transaction(work: (db: PoolConnection) => Promise<void>) {
 
 // Total dihitung di server; harga lama dipertahankan saat booking diubah
 async function saveBooking(body: Body, editId: number | null) {
+  await nonaktifkanPromoLewat();
   await transaction(async (db) => {
     const get = async (sql: string, params: unknown[]) => (await db.query<RowDataPacket[]>(sql, params))[0];
     const lapanganId = num(body.lapanganId);
@@ -206,6 +220,13 @@ async function saveBooking(body: Body, editId: number | null) {
     const [h1, m1] = body.jamMulai.split(':').map(Number);
     const [h2, m2] = body.jamSelesai.split(':').map(Number);
     if (h2 * 60 + m2 - (h1 * 60 + m1) < 60) throw new AppError('Durasi booking minimal 1 jam.');
+    const jadwalBerubah =
+      !old || old.tanggal !== body.tanggal ||
+      old.jam_mulai.slice(0, 5) !== body.jamMulai || old.jam_selesai.slice(0, 5) !== body.jamSelesai;
+    if (body.status === 'dipesan' && jadwalBerubah && isJadwalLewat(body.tanggal, body.jamSelesai)) {
+      throw new AppError('Jadwal sudah lewat, tidak bisa disimpan sebagai Dipesan.');
+    }
+    if (m1 !== 0 || m2 !== 0) throw new AppError('Booking hanya bisa per jam.');
     // Data nonaktif tidak boleh dipilih untuk booking baru
     const checkActive = async (table: string, id: number, oldId?: number) => {
       const [row] = await get(`SELECT status FROM ${table} WHERE id = ?`, [id]);
@@ -219,15 +240,48 @@ async function saveBooking(body: Body, editId: number | null) {
     const harga = old?.lapangan_id === lapanganId ? old.harga_per_jam_snapshot : court.harga_per_jam;
 
     const oldAddons = editId ? await get('SELECT * FROM booking_fasilitas WHERE booking_id = ?', [editId]) : [];
+    // Batal dan tidak hadir tidak memakai fasilitas
+    const dipakai = body.status === 'dipesan' || body.status === 'selesai';
+    // Kembalikan dulu stok FnB yang pernah dipotong oleh booking ini
+    for (const a of oldAddons) {
+      if (a.potong_stok) await db.query('UPDATE fasilitas SET stok = stok + ? WHERE id = ?', [a.qty, a.fasilitas_id]);
+    }
     const addons = [];
     for (const item of body.fasilitasTambahan ?? []) {
       const fasId = num(item.fasilitasId);
-      const [facility] = await get('SELECT nama, harga, stok, status FROM fasilitas WHERE id = ?', [fasId]);
+      // FOR UPDATE: dua admin tidak bisa mengambil stok yang sama bersamaan
+      const [facility] = await get('SELECT nama, harga, stok, status, jenis FROM fasilitas WHERE id = ? FOR UPDATE', [fasId]);
       if (!facility) throw new AppError('Fasilitas tidak ditemukan.');
       const kept = oldAddons.find((a) => a.fasilitas_id === fasId);
       if (facility.status === 'nonaktif' && !kept) throw new AppError(`${facility.nama} sudah nonaktif.`);
-      if (Number(item.qty) > facility.stok) throw new AppError(`Stok ${facility.nama} hanya ${facility.stok}.`);
-      addons.push({ fasilitasId: String(fasId), qty: Number(item.qty), hargaSatuan: kept?.harga_saat_booking ?? facility.harga });
+      const qty = Number(item.qty);
+      if (dipakai && facility.jenis === 'fnb' && qty > facility.stok) {
+        throw new AppError(`Stok ${facility.nama} hanya ${facility.stok}.`);
+      }
+      if (dipakai && facility.jenis === 'sewa') {
+        // Barang sewa: hitung yang sedang dipakai booking lain, per jam
+        const terpakai = await get(
+          `SELECT b.jam_mulai, b.jam_selesai, bf.qty
+             FROM booking b
+             JOIN booking_fasilitas bf ON bf.booking_id = b.id
+            WHERE bf.fasilitas_id = ? AND b.tanggal = ? AND b.status IN ('dipesan', 'selesai')
+              AND b.id <> ? AND b.jam_mulai < ? AND b.jam_selesai > ?`,
+          [fasId, body.tanggal, editId ?? 0, body.jamSelesai, body.jamMulai]
+        );
+        for (let h = h1; h < h2; h++) {
+          const jam = `${String(h).padStart(2, '0')}:00:00`;
+          const dipinjam = terpakai
+            .filter((t) => t.jam_mulai <= jam && t.jam_selesai > jam)
+            .reduce((sum, t) => sum + t.qty, 0);
+          if (qty + dipinjam > facility.stok) {
+            throw new AppError(
+              `Stok ${facility.nama} pada jam ${jam.slice(0, 5)} tinggal ${Math.max(0, facility.stok - dipinjam)}.`
+            );
+          }
+        }
+      }
+      const potongStok = dipakai && facility.jenis === 'fnb';
+      addons.push({ fasilitasId: String(fasId), qty, potongStok, hargaSatuan: kept?.harga_saat_booking ?? facility.harga });
     }
 
     const [promo] = body.promoId ? await get('SELECT * FROM promo WHERE id = ?', [num(body.promoId)]) : [];
@@ -257,7 +311,12 @@ async function saveBooking(body: Body, editId: number | null) {
       id = result.insertId;
     }
     for (const a of addons) {
-      await db.query('INSERT INTO booking_fasilitas VALUES (?, ?, ?, ?)', [id, a.fasilitasId, a.qty, a.hargaSatuan]);
+      await db.query(
+        `INSERT INTO booking_fasilitas (booking_id, fasilitas_id, qty, harga_saat_booking, potong_stok)
+         VALUES (?, ?, ?, ?, ?)`,
+        [id, a.fasilitasId, a.qty, a.hargaSatuan, a.potongStok]
+      );
+      if (a.potongStok) await db.query('UPDATE fasilitas SET stok = stok - ? WHERE id = ?', [a.qty, a.fasilitasId]);
     }
     await db.query(
       `INSERT INTO pembayaran (booking_id, metode, jumlah, tgl_bayar) VALUES (?, ?, ?, NOW())

@@ -11,7 +11,9 @@ import {
   Promo,
 } from './types';
 import { LoginPage } from './components/LoginPage';
+import { BookingDetailModal } from './components/BookingDetailModal';
 import { DashboardPage } from './components/DashboardPage';
+import type { SlotBooking } from './components/DashboardSchedule';
 import { CRUD_NAV_ITEMS, REPORT_NAV_ITEMS, Sidebar } from './components/Sidebar';
 import { LapanganPage } from './components/crud/LapanganPage';
 import { PelangganPage } from './components/crud/PelangganPage';
@@ -43,6 +45,10 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
+  const [editBookingId, setEditBookingId] = useState<string | null>(null);
+  const [slot, setSlot] = useState<SlotBooking | null>(null);
+  const [detailPelangganId, setDetailPelangganId] = useState<string | null>(null);
 
   const breadcrumb = useMemo(() => {
     if (activePage === 'dashboard') return { group: 'Utama', page: 'Dashboard' };
@@ -90,7 +96,12 @@ export default function App() {
     <div className="min-h-screen bg-[#f4f6f8] flex">
       <Sidebar
         activePage={activePage}
-        onSelectPage={setActivePage}
+        onSelectPage={(page) => {
+          setDetailPelangganId(null);
+          setDetailBookingId(null);
+          setEditBookingId(null);
+          setActivePage(page);
+        }}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -139,6 +150,27 @@ export default function App() {
               customers={customers}
               bookings={bookings}
               onNavigate={setActivePage}
+              facilities={facilities}
+              onSelectBooking={setDetailBookingId}
+              onSelectSlot={(next) => {
+                setSlot(next);
+                setActivePage('booking');
+              }}
+            />
+          )}
+          {activePage === 'dashboard' && (
+            <BookingDetailModal
+              booking={bookings.find((b) => b.id === detailBookingId)}
+              courts={courts}
+              customers={customers}
+              promos={promos}
+              facilities={facilities}
+              onClose={() => setDetailBookingId(null)}
+              onEdit={(id) => {
+                setDetailBookingId(null);
+                setEditBookingId(id);
+                setActivePage('booking');
+              }}
             />
           )}
           {activePage === 'lapangan' && (
@@ -151,6 +183,8 @@ export default function App() {
             <PelangganPage
               customers={customers}
               onSave={saver('pelanggan')}
+              detailId={detailPelangganId}
+              onCloseDetail={() => setDetailPelangganId(null)}
             />
           )}
           {activePage === 'promo' && (
@@ -180,6 +214,10 @@ export default function App() {
               promos={promos}
               facilities={facilities}
               onSave={saver('booking')}
+              slot={slot}
+              onSlotUsed={() => setSlot(null)}
+              editId={editBookingId}
+              onEditOpened={() => setEditBookingId(null)}
             />
           )}
 
@@ -233,6 +271,10 @@ export default function App() {
           )}
           {activePage === 'lap-7' && (
             <Report7PelangganTidakAktif
+              onViewCustomer={(id) => {
+                setDetailPelangganId(id);
+                setActivePage('pelanggan');
+              }}
               bookings={bookings}
               courts={courts}
               customers={customers}

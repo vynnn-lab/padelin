@@ -1,4 +1,5 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import type { SlotBooking } from '../DashboardSchedule';
 import { Plus, Trash2, AlertCircle } from 'lucide-react';
 import {
   Booking,
@@ -24,6 +25,7 @@ import {
 import { Pagination } from '../ui/Pagination';
 import { Modal } from '../ui/Modal';
 import { CrudHeader } from './CrudHeader';
+import { FILTER_INPUT_CLASS, FILTER_LABEL_CLASS } from '../reports/ReportLayout';
 
 interface BookingPageProps {
   bookings: Booking[];
@@ -32,6 +34,10 @@ interface BookingPageProps {
   promos: Promo[];
   facilities: Facility[];
   onSave: (booking: Booking, isEdit: boolean) => void;
+  slot: SlotBooking | null;
+  onSlotUsed: () => void;
+  editId: string | null;
+  onEditOpened: () => void;
 }
 
 const PAGE_SIZE = 10;
@@ -49,9 +55,16 @@ export function BookingPage({
   promos,
   facilities,
   onSave,
+  slot,
+  onSlotUsed,
+  editId,
+  onEditOpened,
 }: BookingPageProps) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const emptyFilter = { dari: '', sampai: '', status: 'semua', lapangan: 'semua' };
+  const [filter, setFilter] = useState(emptyFilter);
+  const [pendingCancel, setPendingCancel] = useState<Booking | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -75,8 +88,12 @@ export function BookingPage({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return bookings;
     return bookings.filter((b) => {
+      if (filter.dari && b.tanggal < filter.dari) return false;
+      if (filter.sampai && b.tanggal > filter.sampai) return false;
+      if (filter.status !== 'semua' && b.status !== filter.status) return false;
+      if (filter.lapangan !== 'semua' && b.lapanganId !== filter.lapangan) return false;
+      if (!q) return true;
       const cust = customerMap.get(b.pelangganId)?.nama.toLowerCase() ?? '';
       const court = courtMap.get(b.lapanganId)?.nama.toLowerCase() ?? '';
       const tgl = formatDateID(b.tanggal);
@@ -88,11 +105,16 @@ export function BookingPage({
         tgl.includes(q)
       );
     });
-  }, [bookings, search, customerMap, courtMap]);
+  }, [bookings, search, filter, customerMap, courtMap]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const changeFilter = (next: typeof emptyFilter) => {
+    setFilter(next);
+    setPage(1);
+  };
 
   const openAdd = () => {
     const activeCourt = courts.find((c) => c.status === 'aktif') || courts[0];
@@ -134,6 +156,25 @@ export function BookingPage({
     setFormError('');
     setModalOpen(true);
   };
+
+  // Datang dari kalender dashboard: buka form dengan jadwal terisi
+  useEffect(() => {
+    if (!slot) return;
+    openAdd();
+    setLapanganId(slot.lapanganId);
+    setTanggal(slot.tanggal);
+    setJamMulai(slot.jamMulai);
+    setJamSelesai(`${String(Number(slot.jamMulai.slice(0, 2)) + 1).padStart(2, '0')}:00`);
+    onSlotUsed();
+  }, [slot]);
+
+  // Datang dari tombol Ubah di detail booking (dashboard)
+  useEffect(() => {
+    const booking = bookings.find((b) => b.id === editId);
+    if (!booking) return;
+    openEdit(booking);
+    onEditOpened();
+  }, [editId]);
 
   const addAddonRow = () => {
     const activeFacility = facilities.find((f) => f.status === 'aktif') || facilities[0];
@@ -215,6 +256,10 @@ export function BookingPage({
     }
     const startMin = timeToMinutes(jamMulai);
     const endMin = timeToMinutes(jamSelesai);
+    if (startMin % 60 !== 0 || endMin % 60 !== 0) {
+      setFormError('Booking hanya bisa per jam.');
+      return;
+    }
     if (endMin <= startMin) {
       setFormError('Jam selesai harus lebih besar dari jam mulai.');
       return;
@@ -265,10 +310,15 @@ export function BookingPage({
     }
     const finalAddons = Array.from(mergedMap.values());
 
-    const overStock = finalAddons.find((a) => a.qty > (facilityMap.get(a.fasilitasId)?.stok ?? 0));
+    // Stok FnB yang sudah dipotong booking ini ikut dihitung tersedia
+    const tersedia = (id: string) =>
+      (facilityMap.get(id)?.stok ?? 0) +
+      (editing?.fasilitasTambahan.find((a) => a.fasilitasId === id && a.potongStok)?.qty ?? 0);
+    const overStock =
+      (status === 'dipesan' || status === 'selesai') &&
+      finalAddons.find((a) => a.qty > tersedia(a.fasilitasId));
     if (overStock) {
-      const fac = facilityMap.get(overStock.fasilitasId);
-      setFormError(`Stok ${fac?.nama} hanya ${fac?.stok}.`);
+      setFormError(`Stok ${facilityMap.get(overStock.fasilitasId)?.nama} hanya ${tersedia(overStock.fasilitasId)}.`);
       return;
     }
 
@@ -286,8 +336,7 @@ export function BookingPage({
       selectedPromo
     );
 
-    onSave(
-      {
+    const booking: Booking = {
         id: nextId,
         pelangganId,
         lapanganId,
@@ -303,9 +352,19 @@ export function BookingPage({
         subtotalFasilitas: finalTotals.subtotalFasilitas,
         potonganPromo: finalTotals.potonganPromo,
         totalHarga: finalTotals.totalHarga,
-      },
-      Boolean(editingId)
-    );
+    };
+
+    // Membatalkan booking harus dikonfirmasi dulu
+    if (status === 'batal' && editing?.status !== 'batal') {
+      setPendingCancel(booking);
+      return;
+    }
+    save(booking);
+  };
+
+  const save = (booking: Booking) => {
+    onSave(booking, Boolean(editingId));
+    setPendingCancel(null);
     setModalOpen(false);
   };
 
@@ -322,6 +381,65 @@ export function BookingPage({
         onAdd={openAdd}
         addLabel="Tambah Booking"
       />
+
+      <div className="mb-4 bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor="flt-dari" className={FILTER_LABEL_CLASS}>Dari Tanggal</label>
+          <input
+            id="flt-dari"
+            type="date"
+            value={filter.dari}
+            onChange={(e) => changeFilter({ ...filter, dari: e.target.value })}
+            className={`${FILTER_INPUT_CLASS} font-mono tabular-nums`}
+          />
+        </div>
+        <div>
+          <label htmlFor="flt-sampai" className={FILTER_LABEL_CLASS}>Sampai Tanggal</label>
+          <input
+            id="flt-sampai"
+            type="date"
+            value={filter.sampai}
+            onChange={(e) => changeFilter({ ...filter, sampai: e.target.value })}
+            className={`${FILTER_INPUT_CLASS} font-mono tabular-nums`}
+          />
+        </div>
+        <div>
+          <label htmlFor="flt-status" className={FILTER_LABEL_CLASS}>Status Booking</label>
+          <select
+            id="flt-status"
+            value={filter.status}
+            onChange={(e) => changeFilter({ ...filter, status: e.target.value })}
+            className={FILTER_INPUT_CLASS}
+          >
+            <option value="semua">Semua Status</option>
+            <option value="dipesan">Dipesan</option>
+            <option value="selesai">Selesai</option>
+            <option value="batal">Batal</option>
+            <option value="no-show">Tidak Hadir</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="flt-lapangan" className={FILTER_LABEL_CLASS}>Lapangan</label>
+          <select
+            id="flt-lapangan"
+            value={filter.lapangan}
+            onChange={(e) => changeFilter({ ...filter, lapangan: e.target.value })}
+            className={FILTER_INPUT_CLASS}
+          >
+            <option value="semua">Semua Lapangan</option>
+            {courts.map((c) => (
+              <option key={c.id} value={c.id}>{c.nama}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={() => changeFilter(emptyFilter)}
+          className="ml-auto h-9 px-3.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+        >
+          Reset
+        </button>
+      </div>
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
@@ -405,7 +523,9 @@ export function BookingPage({
       <Modal
         open={modalOpen}
         title={editingId ? `Ubah Booking (${editingId})` : 'Tambah Booking Baru'}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          if (!pendingCancel) setModalOpen(false);
+        }}
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -496,16 +616,18 @@ export function BookingPage({
                 >
                   Jam Mulai
                 </label>
-                <input
+                <select
                   id="bkg-mulai"
-                  type="time"
                   value={jamMulai}
                   onChange={(e) => {
                     setJamMulai(e.target.value);
                     if (formError) setFormError('');
                   }}
-                  className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-padel-700 focus:ring-2 focus:ring-padel-700/15"
-                />
+                  className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-padel-700 focus:ring-2 focus:ring-padel-700/15">
+                  {Array.from({ length: 16 }, (_, i) => `${String(i + 7).padStart(2, '0')}:00`).map((jam) => (
+                    <option key={jam} value={jam}>{jam}</option>
+                  ))}
+                </select>
               </div>
 
               <div>
@@ -515,16 +637,18 @@ export function BookingPage({
                 >
                   Jam Selesai
                 </label>
-                <input
+                <select
                   id="bkg-selesai"
-                  type="time"
                   value={jamSelesai}
                   onChange={(e) => {
                     setJamSelesai(e.target.value);
                     if (formError) setFormError('');
                   }}
-                  className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-padel-700 focus:ring-2 focus:ring-padel-700/15"
-                />
+                  className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-padel-700 focus:ring-2 focus:ring-padel-700/15">
+                  {Array.from({ length: 16 }, (_, i) => `${String(i + 8).padStart(2, '0')}:00`).map((jam) => (
+                    <option key={jam} value={jam}>{jam}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -602,7 +726,7 @@ export function BookingPage({
           {/* Bagian B: Fasilitas Tambahan */}
           <div className="space-y-3">
             <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-              <h3 className="text-xs font-semibold text-slate-500">Fasilitas Tambahan</h3>
+              <h3 className="text-xs font-semibold text-slate-500">Fasilitas &amp; FnB</h3>
               <button
                 type="button"
                 onClick={addAddonRow}
@@ -691,7 +815,7 @@ export function BookingPage({
             </div>
 
             <div className="flex items-center justify-between text-slate-600">
-              <span>Subtotal Fasilitas</span>
+              <span>Subtotal Fasilitas &amp; FnB</span>
               <span className="font-mono tabular-nums text-slate-900">
                 {formatRupiah(liveTotals.subtotalFasilitas)}
               </span>
@@ -741,6 +865,34 @@ export function BookingPage({
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={pendingCancel !== null}
+        title="Konfirmasi Pembatalan"
+        onClose={() => setPendingCancel(null)}
+        maxWidthClass="max-w-md"
+      >
+        <p className="text-sm text-slate-600">
+          Ubah status booking <span className="font-semibold text-slate-900">{pendingCancel?.id}</span> menjadi
+          Batal? Booking yang sudah batal tidak bisa diubah lagi.
+        </p>
+        <div className="mt-6 flex justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => setPendingCancel(null)}
+            className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50"
+          >
+            Kembali
+          </button>
+          <button
+            type="button"
+            onClick={() => pendingCancel && save(pendingCancel)}
+            className="px-4 py-2 text-sm font-medium text-white bg-rose-600 rounded-md hover:bg-rose-700"
+          >
+            Ya, Batalkan
+          </button>
+        </div>
       </Modal>
     </div>
   );

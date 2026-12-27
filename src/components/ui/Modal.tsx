@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { X, AlertCircle } from 'lucide-react';
 
 interface ModalProps {
@@ -128,5 +128,40 @@ export function NoticeDialog({
         </button>
       </div>
     </Modal>
+  );
+}
+
+// Tombol Aktifkan/Nonaktifkan; menonaktifkan harus dikonfirmasi dulu
+export function ToggleStatusButton({ active, itemName, onToggle }: {
+  active: boolean;
+  itemName: string;
+  onToggle: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <span>
+      <button
+        type="button"
+        onClick={() => (active ? setConfirming(true) : onToggle())}
+        className={`text-xs font-semibold hover:underline ${active ? 'text-rose-600' : 'text-emerald-700'}`}
+      >
+        {active ? 'Nonaktifkan' : 'Aktifkan'}
+      </button>
+      <Modal open={confirming} title="Konfirmasi Nonaktifkan" onClose={() => setConfirming(false)} maxWidthClass="max-w-md">
+        <p className="text-sm text-slate-600 text-left whitespace-normal">
+          Nonaktifkan <span className="font-semibold text-slate-900">{itemName}</span>?
+        </p>
+        <div className="mt-6 flex justify-end gap-2.5">
+          <button type="button" onClick={() => setConfirming(false)}
+            className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50">
+            Batal
+          </button>
+          <button type="button" onClick={() => { setConfirming(false); onToggle(); }}
+            className="px-4 py-2 text-sm font-medium text-white bg-rose-600 rounded-md hover:bg-rose-700">
+            Nonaktifkan
+          </button>
+        </div>
+      </Modal>
+    </span>
   );
 }

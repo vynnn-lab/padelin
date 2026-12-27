@@ -2,7 +2,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { ActiveStatus, Facility } from '../../types';
 import { formatRupiah } from '../../utils/format';
 import { Pagination } from '../ui/Pagination';
-import { Modal } from '../ui/Modal';
+import { Modal, ToggleStatusButton } from '../ui/Modal';
 import { CrudHeader } from './CrudHeader';
 
 interface FasilitasPageProps {
@@ -26,6 +26,7 @@ export function FasilitasPage({
   const [satuan, setSatuan] = useState('unit');
   const [status, setStatus] = useState<ActiveStatus>('aktif');
   const [stok, setStok] = useState('0');
+  const [jenis, setJenis] = useState<Facility['jenis']>('sewa');
   const [formError, setFormError] = useState('');
 
 
@@ -54,6 +55,7 @@ export function FasilitasPage({
     setNama('');
     setHarga('25000');
     setSatuan('unit');
+    setJenis('sewa');
     setStok('0');
     setStatus('aktif');
     setFormError('');
@@ -65,6 +67,7 @@ export function FasilitasPage({
     setNama(facility.nama);
     setHarga(String(facility.harga));
     setSatuan(facility.satuan);
+    setJenis(facility.jenis);
     setStok(String(facility.stok));
     setStatus(facility.status);
     setFormError('');
@@ -75,7 +78,7 @@ export function FasilitasPage({
     e.preventDefault();
     const numericHarga = Number(harga);
     if (!nama.trim()) {
-      setFormError('Nama fasilitas wajib diisi.');
+      setFormError('Nama fasilitas & FnB wajib diisi.');
       return;
     }
     if (!Number.isFinite(numericHarga) || numericHarga <= 0) {
@@ -105,6 +108,7 @@ export function FasilitasPage({
         harga: Math.round(numericHarga),
         satuan: satuan.trim(),
         stok: Number(stok),
+        jenis,
         status,
       },
       Boolean(editingId)
@@ -115,9 +119,9 @@ export function FasilitasPage({
   return (
     <div>
       <CrudHeader
-        title="Kelola Fasilitas"
+        title="Kelola Fasilitas & FnB"
         searchQuery={search}
-        searchPlaceholder="Cari fasilitas..."
+        searchPlaceholder="Cari fasilitas & FnB..."
         onSearchChange={(v) => {
           setSearch(v);
           setPage(1);
@@ -130,9 +134,10 @@ export function FasilitasPage({
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
               <tr>
-                <th className="px-4 py-3 whitespace-nowrap">Nama Fasilitas</th>
+                <th className="px-4 py-3 whitespace-nowrap">Nama Fasilitas &amp; FnB</th>
                 <th className="px-4 py-3 whitespace-nowrap text-right">Harga</th>
                 <th className="px-4 py-3 whitespace-nowrap">Satuan</th>
+                <th className="px-4 py-3 whitespace-nowrap">Jenis</th>
                 <th className="px-4 py-3 whitespace-nowrap text-right">Stok</th>
                 <th className="px-4 py-3 whitespace-nowrap">Status</th>
                 <th className="px-4 py-3 whitespace-nowrap text-right w-36">Aksi</th>
@@ -141,8 +146,8 @@ export function FasilitasPage({
             <tbody className="divide-y divide-slate-100">
               {pageRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                    Tidak ada data fasilitas yang sesuai.
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                    Tidak ada data fasilitas &amp; FnB yang sesuai.
                   </td>
                 </tr>
               ) : (
@@ -159,6 +164,9 @@ export function FasilitasPage({
                     </td>
                     <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
                       {facility.satuan}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                      {facility.jenis === 'fnb' ? 'FnB' : 'Sewa'}
                     </td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
                       {facility.stok}
@@ -182,15 +190,13 @@ export function FasilitasPage({
                       >
                         Ubah
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ToggleStatusButton
+                        active={facility.status === 'aktif'}
+                        itemName={facility.nama}
+                        onToggle={() =>
                           onSave({ ...facility, status: facility.status === 'aktif' ? 'nonaktif' : 'aktif' }, true)
                         }
-                        className={`text-xs font-semibold hover:underline ${facility.status === 'aktif' ? 'text-rose-600' : 'text-emerald-700'}`}
-                      >
-                        {facility.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
+                      />
                     </td>
                   </tr>
                 ))
@@ -209,13 +215,13 @@ export function FasilitasPage({
 
       <Modal
         open={modalOpen}
-        title={editingId ? 'Ubah Fasilitas' : 'Tambah Fasilitas'}
+        title={editingId ? 'Ubah Fasilitas & FnB' : 'Tambah Fasilitas & FnB'}
         onClose={() => setModalOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="fac-nama" className="block text-sm font-medium text-slate-700 mb-1">
-              Nama Fasilitas
+              Nama Fasilitas &amp; FnB
             </label>
             <input
               id="fac-nama"
@@ -256,6 +262,21 @@ export function FasilitasPage({
                 className="w-full h-9 px-3 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-padel-700 focus:ring-2 focus:ring-padel-700/15"
               />
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="fac-jenis" className="block text-sm font-medium text-slate-700 mb-1">
+              Jenis
+            </label>
+            <select
+              id="fac-jenis"
+              value={jenis}
+              onChange={(e) => setJenis(e.target.value as Facility['jenis'])}
+              className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:border-padel-700 focus:ring-2 focus:ring-padel-700/15"
+            >
+              <option value="sewa">Sewa (barang kembali)</option>
+              <option value="fnb">FnB (habis pakai, stok berkurang)</option>
+            </select>
           </div>
 
           <div>

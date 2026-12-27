@@ -11,20 +11,18 @@ import {
 } from 'recharts';
 import { Booking, Court, Customer, Promo } from '../../types';
 import {
-  countWeekdaysAndWeekends,
-  daysBetweenISO,
   formatDateID,
   formatNumberID,
   formatRupiah,
   getDefaultSixMonthRange,
   getTodayISO,
-  isWeekendISO,
 } from '../../utils/format';
 import {
   FILTER_INPUT_CLASS,
   FILTER_LABEL_CLASS,
   ReportLayout,
 } from './ReportLayout';
+import { useLaporan } from './useLaporan';
 
 const PAGE_SIZE = 10;
 
@@ -47,50 +45,25 @@ export function Report6BatalNoShow({ bookings, courts }: CommonProps) {
     kategori: 'semua',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const filteredCourts = courts.filter(
-      (c) => applied.kategori === 'semua' || c.kategori === applied.kategori
-    );
-    const map = new Map<
-      string,
-      { court: Court; total: number; batal: number; noShow: number }
-    >();
-    filteredCourts.forEach((c) => map.set(c.id, { court: c, total: 0, batal: 0, noShow: 0 }));
+  const data = useLaporan<any[]>(6, applied);
+  const rows = data ?? [];
 
-    bookings.forEach((b) => {
-      if (b.status === 'dipesan') return;
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      const entry = map.get(b.lapanganId);
-      if (!entry) return;
-      entry.total += 1;
-      if (b.status === 'batal') entry.batal += 1;
-      if (b.status === 'no-show') entry.noShow += 1;
-    });
-
-    return Array.from(map.values())
-      .filter((e) => e.total > 0)
-      .map((e) => ({
-        id: e.court.id,
-        lapangan: e.court.nama,
-        totalBooking: e.total,
-        batal: e.batal,
-        noShow: e.noShow,
-        persenBatal: Math.round((e.batal / e.total) * 1000) / 10,
-        persenNoShow: Math.round((e.noShow / e.total) * 1000) / 10,
-      }))
-      .sort((a, b) => b.persenBatal + b.persenNoShow - (a.persenBatal + a.persenNoShow));
-  }, [bookings, courts, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="6. Tingkat Pembatalan dan Ketidakhadiran per Lapangan"
+      title="Tingkat Pembatalan dan Ketidakhadiran per Lapangan"
       description="Menampilkan persentase pembatalan dan ketidakhadiran per lapangan dari booking yang sudah berakhir (selesai, batal, dan tidak hadir). Booking berstatus dipesan tidak dihitung karena belum terjadi."
       filters={
         <>
@@ -129,15 +102,7 @@ export function Report6BatalNoShow({ bookings, courts }: CommonProps) {
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
@@ -203,51 +168,32 @@ export function Report6BatalNoShow({ bookings, courts }: CommonProps) {
 /* ===========================
  * LAPORAN 7: Pelanggan Tidak Aktif (Tabel saja)
  * =========================== */
-export function Report7PelangganTidakAktif({ bookings, customers }: CommonProps) {
+export function Report7PelangganTidakAktif({ onViewCustomer }: CommonProps & { onViewCustomer: (id: string) => void }) {
   const defaults = {
     hariTidakAktif: '60',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
   const todayISO = useMemo(() => getTodayISO(), []);
 
-  const rows = useMemo(() => {
-    const threshold = Math.max(0, Number(applied.hariTidakAktif) || 0);
-    const lastBookingMap = new Map<string, string>();
+  const data = useLaporan<any[]>(7, { ...applied, today: todayISO });
+  const rows = data ?? [];
 
-    bookings.forEach((b) => {
-      if (b.status === 'batal' || b.status === 'no-show') return;
-      const prev = lastBookingMap.get(b.pelangganId);
-      if (!prev || b.tanggal > prev) {
-        lastBookingMap.set(b.pelangganId, b.tanggal);
-      }
-    });
-
-    return customers
-      .map((c) => {
-        const lastDate = lastBookingMap.get(c.id) || null;
-        const refDate = lastDate ?? c.tanggalDaftar;
-        const daysSince = Math.max(0, daysBetweenISO(refDate, todayISO));
-        return {
-          id: c.id,
-          pelanggan: c.nama,
-          telepon: c.telepon,
-          bookingTerakhir: lastDate,
-          hariSejak: daysSince,
-        };
-      })
-      .filter((r) => r.hariSejak >= threshold)
-      .sort((a, b) => b.hariSejak - a.hariSejak);
-  }, [bookings, customers, applied, todayISO]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="7. Pelanggan Tidak Aktif"
+      title="Pelanggan Tidak Aktif"
       description="Menampilkan daftar pelanggan yang belum melakukan booking selama minimal N hari terakhir; baris ditandai warna merah lembut jika melebihi 60 hari."
       filters={
         <>
@@ -264,15 +210,7 @@ export function Report7PelangganTidakAktif({ bookings, customers }: CommonProps)
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
@@ -286,6 +224,7 @@ export function Report7PelangganTidakAktif({ bookings, customers }: CommonProps)
               <th className="px-4 py-3 whitespace-nowrap">Telepon</th>
               <th className="px-4 py-3 whitespace-nowrap">Booking Terakhir</th>
               <th className="px-4 py-3 whitespace-nowrap text-right">Hari Sejak Booking Terakhir</th>
+              <th className="px-4 py-3 whitespace-nowrap text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -318,6 +257,15 @@ export function Report7PelangganTidakAktif({ bookings, customers }: CommonProps)
                   >
                     {row.hariSejak} hari{isOver60 ? ' (> 60 hari)' : ''}
                   </td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => onViewCustomer(`PLG-${String(row.id).padStart(3, '0')}`)}
+                      className="text-xs font-semibold text-padel-700 hover:text-padel-900 hover:underline"
+                    >
+                      Lihat Detail
+                    </button>
+                  </td>
                 </tr>
               );
             })}
@@ -338,52 +286,25 @@ export function Report8BelanjaDiatasRata({ bookings, customers }: CommonProps) {
     endDate: defaultRange.endDate,
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const { rows, avgSpend } = useMemo(() => {
-    const custMap = new Map(customers.map((c) => [c.id, c]));
-    const spendMap = new Map<string, { customer: Customer; jumlahBooking: number; totalBelanja: number }>();
+  const data = useLaporan<{ rows: any[]; avgSpend: number }>(8, applied);
+  const { rows, avgSpend } = data ?? { rows: [], avgSpend: 0 };
 
-    bookings.forEach((b) => {
-      if (b.status !== 'selesai') return;
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      const cust = custMap.get(b.pelangganId);
-      if (!cust) return;
-      const curr = spendMap.get(cust.id) || { customer: cust, jumlahBooking: 0, totalBelanja: 0 };
-      curr.jumlahBooking += 1;
-      curr.totalBelanja += b.totalHarga;
-      spendMap.set(cust.id, curr);
-    });
-
-    const allSpenders = Array.from(spendMap.values());
-    if (allSpenders.length === 0) return { rows: [], avgSpend: 0 };
-
-    const average =
-      allSpenders.reduce((sum, s) => sum + s.totalBelanja, 0) / allSpenders.length;
-
-    const above = allSpenders
-      .filter((s) => s.totalBelanja > average)
-      .map((s) => ({
-        id: s.customer.id,
-        pelanggan: s.customer.nama,
-        jumlahBooking: s.jumlahBooking,
-        totalBelanja: s.totalBelanja,
-        rataRata: Math.round(average),
-        selisih: Math.round(s.totalBelanja - average),
-      }))
-      .sort((a, b) => b.totalBelanja - a.totalBelanja);
-
-    return { rows: above, avgSpend: Math.round(average) };
-  }, [bookings, customers, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="8. Pelanggan dengan Total Belanja di Atas Rata-rata"
+      title="Pelanggan dengan Total Belanja di Atas Rata-rata"
       description="Menampilkan pelanggan yang memiliki total belanja booking berstatus selesai melebihi rata-rata seluruh pelanggan pada periode terpilih."
       filters={
         <>
@@ -409,15 +330,7 @@ export function Report8BelanjaDiatasRata({ bookings, customers }: CommonProps) {
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
@@ -479,50 +392,25 @@ export function Report9EfektivitasPromo({ bookings, promos }: CommonProps) {
     promoId: 'semua',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const filteredPromos = promos.filter(
-      (p) => applied.promoId === 'semua' || p.id === applied.promoId
-    );
-    const map = new Map<
-      string,
-      { promo: Promo; jumlahPemakaian: number; totalPotongan: number; omzet: number }
-    >();
-    filteredPromos.forEach((p) =>
-      map.set(p.id, { promo: p, jumlahPemakaian: 0, totalPotongan: 0, omzet: 0 })
-    );
+  const data = useLaporan<any[]>(9, applied);
+  const rows = data ?? [];
 
-    bookings.forEach((b) => {
-      if (b.status !== 'selesai') return;
-      if (!b.promoId) return;
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      const entry = map.get(b.promoId);
-      if (!entry) return;
-      entry.jumlahPemakaian += 1;
-      entry.totalPotongan += b.potonganPromo;
-      entry.omzet += b.totalHarga;
-    });
-
-    return Array.from(map.values())
-      .map((e) => ({
-        id: e.promo.id,
-        kodePromo: e.promo.kode,
-        jumlahPemakaian: e.jumlahPemakaian,
-        totalPotongan: e.totalPotongan,
-        omzet: e.omzet,
-      }))
-      .sort((a, b) => b.jumlahPemakaian - a.jumlahPemakaian || b.omzet - a.omzet);
-  }, [bookings, promos, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="9. Efektivitas Promo"
+      title="Efektivitas Promo"
       description="Menampilkan jumlah pemakaian, total potongan, dan omzet setiap promo dari booking selesai; promo yang belum pernah dipakai tetap ditampilkan bernilai 0."
       filters={
         <>
@@ -562,15 +450,7 @@ export function Report9EfektivitasPromo({ bookings, promos }: CommonProps) {
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}
@@ -642,74 +522,25 @@ export function Report10HariKerjaVsAkhirPekan({ bookings, courts }: CommonProps)
     kategori: 'semua',
   };
 
-  const [draft, setDraft] = useState(defaults);
   const [applied, setApplied] = useState(defaults);
   const [page, setPage] = useState(1);
+  const draft = applied;
+  // Filter langsung diterapkan begitu diubah, kembali ke halaman 1
+  const setDraft = (next: typeof defaults) => {
+    setApplied(next);
+    setPage(1);
+  };
 
-  const rows = useMemo(() => {
-    const filteredCourts = courts.filter(
-      (c) => applied.kategori === 'semua' || c.kategori === applied.kategori
-    );
-    const { weekdays, weekends } = countWeekdaysAndWeekends(
-      applied.startDate,
-      applied.endDate
-    );
+  const data = useLaporan<any[]>(10, applied);
+  const rows = data ?? [];
 
-    const map = new Map<
-      string,
-      {
-        court: Court;
-        bookingAkhirPekan: number;
-        bookingHariKerja: number;
-        pendapatanAkhirPekan: number;
-        pendapatanHariKerja: number;
-      }
-    >();
-    filteredCourts.forEach((c) =>
-      map.set(c.id, {
-        court: c,
-        bookingAkhirPekan: 0,
-        bookingHariKerja: 0,
-        pendapatanAkhirPekan: 0,
-        pendapatanHariKerja: 0,
-      })
-    );
-
-    bookings.forEach((b) => {
-      if (b.status !== 'selesai') return;
-      if (applied.startDate && b.tanggal < applied.startDate) return;
-      if (applied.endDate && b.tanggal > applied.endDate) return;
-      const entry = map.get(b.lapanganId);
-      if (!entry) return;
-      if (isWeekendISO(b.tanggal)) {
-        entry.bookingAkhirPekan += 1;
-        entry.pendapatanAkhirPekan += b.totalHarga;
-      } else {
-        entry.bookingHariKerja += 1;
-        entry.pendapatanHariKerja += b.totalHarga;
-      }
-    });
-
-    return Array.from(map.values())
-      .filter((e) => e.bookingAkhirPekan > 0 || e.bookingHariKerja > 0)
-      .map((e) => ({
-        id: e.court.id,
-        lapangan: e.court.nama,
-        kategori: e.court.kategori,
-        bookingAkhirPekan: e.bookingAkhirPekan,
-        bookingHariKerja: e.bookingHariKerja,
-        rataAkhirPekan: weekends > 0 ? Math.round((e.bookingAkhirPekan / weekends) * 100) / 100 : 0,
-        rataHariKerja: weekdays > 0 ? Math.round((e.bookingHariKerja / weekdays) * 100) / 100 : 0,
-        pendapatanAkhirPekan: e.pendapatanAkhirPekan,
-        pendapatanHariKerja: e.pendapatanHariKerja,
-      }));
-  }, [bookings, courts, applied]);
+  if (!data) return null; // menunggu hasil query
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <ReportLayout
-      title="10. Perbandingan Hari Kerja vs Akhir Pekan per Lapangan"
+      title="Perbandingan Hari Kerja vs Akhir Pekan per Lapangan"
       description="Membandingkan jumlah booking, rata-rata booking per hari, dan pendapatan antara akhir pekan (Sabtu–Minggu) dan hari kerja (Senin–Jumat) untuk booking berstatus selesai."
       filters={
         <>
@@ -748,15 +579,7 @@ export function Report10HariKerjaVsAkhirPekan({ bookings, courts }: CommonProps)
           </div>
         </>
       }
-      onApply={() => {
-        setApplied(draft);
-        setPage(1);
-      }}
-      onReset={() => {
-        setDraft(defaults);
-        setApplied(defaults);
-        setPage(1);
-      }}
+      onReset={() => setDraft(defaults)}
       isEmpty={rows.length === 0}
       totalRows={rows.length}
       pageSize={PAGE_SIZE}

@@ -46,6 +46,11 @@ export function parseISODate(isoDate: string): Date {
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
+// true kalau jam selesai booking sudah terlewati
+export function isJadwalLewat(tanggal: string, jamSelesai: string): boolean {
+  return new Date(`${tanggal}T${jamSelesai.slice(0, 5)}`).getTime() <= Date.now();
+}
+
 export function getTodayISO(): string {
   return toISODate(new Date());
 }

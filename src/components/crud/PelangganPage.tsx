@@ -2,12 +2,14 @@ import { FormEvent, useMemo, useState } from 'react';
 import { ActiveStatus, Customer } from '../../types';
 import { formatDateID, getTodayISO } from '../../utils/format';
 import { Pagination } from '../ui/Pagination';
-import { Modal } from '../ui/Modal';
+import { Modal, ToggleStatusButton } from '../ui/Modal';
 import { CrudHeader } from './CrudHeader';
 
 interface PelangganPageProps {
   customers: Customer[];
   onSave: (customer: Customer, isEdit: boolean) => void;
+  detailId: string | null;
+  onCloseDetail: () => void;
 }
 
 const PAGE_SIZE = 10;
@@ -15,7 +17,10 @@ const PAGE_SIZE = 10;
 export function PelangganPage({
   customers,
   onSave,
+  detailId,
+  onCloseDetail,
 }: PelangganPageProps) {
+  const detail = customers.find((c) => c.id === detailId);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
@@ -168,15 +173,13 @@ export function PelangganPage({
                       >
                         Ubah
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ToggleStatusButton
+                        active={customer.status === 'aktif'}
+                        itemName={customer.nama}
+                        onToggle={() =>
                           onSave({ ...customer, status: customer.status === 'aktif' ? 'nonaktif' : 'aktif' }, true)
                         }
-                        className={`text-xs font-semibold hover:underline ${customer.status === 'aktif' ? 'text-rose-600' : 'text-emerald-700'}`}
-                      >
-                        {customer.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
+                      />
                     </td>
                   </tr>
                 ))
@@ -192,6 +195,44 @@ export function PelangganPage({
           onPageChange={setPage}
         />
       </div>
+
+      <Modal open={Boolean(detail)} title="Detail Pelanggan" onClose={onCloseDetail}>
+        {detail && (
+          <>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 text-sm">
+              <dt className="text-slate-500">ID</dt>
+              <dd className="font-mono text-slate-900">{detail.id}</dd>
+              <dt className="text-slate-500">Nama</dt>
+              <dd className="font-medium text-slate-900">{detail.nama}</dd>
+              <dt className="text-slate-500">Telepon</dt>
+              <dd className="font-mono text-slate-900">{detail.telepon}</dd>
+              <dt className="text-slate-500">Status</dt>
+              <dd className="text-slate-900">{detail.status === 'aktif' ? 'Aktif' : 'Nonaktif'}</dd>
+              <dt className="text-slate-500">Tanggal Daftar</dt>
+              <dd className="font-mono text-slate-900">{formatDateID(detail.tanggalDaftar)}</dd>
+            </dl>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={onCloseDetail}
+                className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseDetail();
+                  openEdit(detail);
+                }}
+                className="px-4 py-2 text-sm font-medium text-white bg-padel-700 rounded-md hover:bg-padel-800"
+              >
+                Ubah
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
 
       <Modal
         open={modalOpen}

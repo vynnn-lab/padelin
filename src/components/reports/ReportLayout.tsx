@@ -2,7 +2,6 @@ import { ReactNode } from 'react';
 import { Pagination } from '../ui/Pagination';
 
 export interface ReportFilterActions {
-  onApply: () => void;
   onReset: () => void;
 }
 
@@ -10,7 +9,6 @@ interface ReportLayoutProps {
   title: string;
   description: string;
   filters: ReactNode;
-  onApply: () => void;
   onReset: () => void;
   aboveTable?: ReactNode;
   chart?: ReactNode;
@@ -27,7 +25,6 @@ export function ReportLayout({
   title,
   description,
   filters,
-  onApply,
   onReset,
   aboveTable,
   chart,
@@ -66,13 +63,6 @@ export function ReportLayout({
               className="h-9 px-3.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
             >
               Reset
-            </button>
-            <button
-              type="button"
-              onClick={onApply}
-              className="h-9 px-4 text-sm font-medium text-white bg-padel-700 rounded-md hover:bg-padel-800 transition-colors whitespace-nowrap"
-            >
-              Terapkan
             </button>
           </div>
         </div>

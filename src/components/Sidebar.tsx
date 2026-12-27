@@ -15,7 +15,7 @@ export const CRUD_NAV_ITEMS: Array<{ id: PageId; label: string; icon: typeof Map
   { id: 'lapangan', label: 'Lapangan', icon: MapPin },
   { id: 'pelanggan', label: 'Pelanggan', icon: Users },
   { id: 'promo', label: 'Promo', icon: Tag },
-  { id: 'fasilitas', label: 'Fasilitas', icon: Package },
+  { id: 'fasilitas', label: 'Fasilitas & FnB', icon: Package },
   { id: 'pengguna', label: 'Pengguna', icon: ShieldCheck },
 ];
 
@@ -23,7 +23,7 @@ export const REPORT_NAV_ITEMS: Array<{ id: PageId; num: number; label: string }>
   { id: 'lap-1', num: 1, label: 'Lapangan Terlaris' },
   { id: 'lap-2', num: 2, label: 'Pelanggan Terbanyak' },
   { id: 'lap-3', num: 3, label: 'Pendapatan per Bulan' },
-  { id: 'lap-4', num: 4, label: 'Fasilitas Terlaris' },
+  { id: 'lap-4', num: 4, label: 'Fasilitas & FnB Terlaris' },
   { id: 'lap-5', num: 5, label: 'Jam Tersibuk' },
   { id: 'lap-6', num: 6, label: 'Batal & Tidak Hadir' },
   { id: 'lap-7', num: 7, label: 'Pelanggan Tidak Aktif' },

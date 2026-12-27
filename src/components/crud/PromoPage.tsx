@@ -2,7 +2,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { ActiveStatus, Promo, PromoType } from '../../types';
 import { addDaysISO, formatDateID, formatRupiah, getTodayISO } from '../../utils/format';
 import { Pagination } from '../ui/Pagination';
-import { Modal } from '../ui/Modal';
+import { Modal, ToggleStatusButton } from '../ui/Modal';
 import { CrudHeader } from './CrudHeader';
 
 interface PromoPageProps {
@@ -197,15 +197,13 @@ export function PromoPage({ promos, onSave }: PromoPageProps) {
                       >
                         Ubah
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ToggleStatusButton
+                        active={promo.status === 'aktif'}
+                        itemName={promo.kode}
+                        onToggle={() =>
                           onSave({ ...promo, status: promo.status === 'aktif' ? 'nonaktif' : 'aktif' }, true)
                         }
-                        className={`text-xs font-semibold hover:underline ${promo.status === 'aktif' ? 'text-rose-600' : 'text-emerald-700'}`}
-                      >
-                        {promo.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
+                      />
                     </td>
                   </tr>
                 ))
